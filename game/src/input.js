@@ -1,9 +1,9 @@
-// Keyboard and mouse. Held keys walk and jump; the mouse aims at a cell; left click digs and right
-// click places; 1 to 3 pick the block. One-shot presses (start, pause, restart) are queued as bit
-// flags and taken once by the loop.
-
+// Keyboard and mouse, read every frame: held keys walk and jump, the mouse aims at a block, holding
+// the left button digs and the right one places, F digs the block in front of the digger and V places
+// there, 1 to 3 pick a block. One-shot presses (start, pause, mute) are queued as bit flags.
 export const ACTION_CONFIRM = 1;
 export const ACTION_PAUSE = 2;
+export const ACTION_MUTE = 4;
 
 export function createInput(canvas, view) {
   const held = new Set();
@@ -12,25 +12,44 @@ export function createInput(canvas, view) {
   let slot = -1;
 
   window.addEventListener('keydown', (event) => {
-    if (['Space', 'Enter'].includes(event.code) && !event.repeat) actions |= ACTION_CONFIRM;
+    if (['Space', 'Enter', 'KeyR'].includes(event.code) && !event.repeat) actions |= ACTION_CONFIRM;
     if (['KeyP', 'Escape'].includes(event.code) && !event.repeat) actions |= ACTION_PAUSE;
+    if (event.code === 'KeyM' && !event.repeat) actions |= ACTION_MUTE;
     if (/^Digit[1-3]$/.test(event.code)) slot = Number(event.code.slice(5)) - 1;
     held.add(event.code);
-    if (event.code.startsWith('Arrow') || event.code === 'Space') event.preventDefault();
+    if (event.code.startsWith('Arrow') || event.code === 'Space' || event.code === 'Tab') event.preventDefault();
   });
   window.addEventListener('keyup', (event) => held.delete(event.code));
-  window.addEventListener('blur', () => held.clear());
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-  canvas.addEventListener('pointermove', (event) => {
+  window.addEventListener('blur', () => {
+    held.clear();
+    mouse.dig = false;
+    mouse.place = false;
+  });
+
+  function aim(event) {
     const box = canvas.getBoundingClientRect();
+    if (box.width === 0 || box.height === 0) return;
     mouse.x = ((event.clientX - box.left) / box.width) * view.width;
     mouse.y = ((event.clientY - box.top) / box.height) * view.height;
-  });
+  }
+
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+  canvas.addEventListener('pointermove', aim);
   canvas.addEventListener('pointerdown', (event) => {
+    aim(event);
     if (event.button === 0) mouse.dig = true;
     if (event.button === 2) mouse.place = true;
     actions |= ACTION_CONFIRM;
   });
+  window.addEventListener('pointerup', (event) => {
+    if (event.button === 0) mouse.dig = false;
+    if (event.button === 2) mouse.place = false;
+  });
+  canvas.addEventListener('wheel', (event) => {
+    const step = event.deltaY > 0 ? 1 : -1;
+    slot = ((slot < 0 ? 0 : slot) + step + 3) % 3;
+    event.preventDefault();
+  }, { passive: false });
 
   return {
     mouse,
@@ -42,16 +61,22 @@ export function createInput(canvas, view) {
     jump() {
       return held.has('KeyW') || held.has('ArrowUp') || held.has('Space');
     },
+    dig() {
+      return mouse.dig || held.has('KeyF');
+    },
+    place() {
+      return mouse.place || held.has('KeyV');
+    },
+    keyDig() {
+      return held.has('KeyF');
+    },
+    keyPlace() {
+      return held.has('KeyV');
+    },
     takeSlot() {
       const taken = slot;
       slot = -1;
       return taken;
-    },
-    takeClicks() {
-      const clicks = { dig: mouse.dig, place: mouse.place };
-      mouse.dig = false;
-      mouse.place = false;
-      return clicks;
     },
     takeActions() {
       const taken = actions;
